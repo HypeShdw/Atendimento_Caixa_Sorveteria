@@ -1,0 +1,96 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Permissao {
+  OPERADOR
+  GERENTE
+}
+
+enum TipoVenda {
+  PESO
+  UNIDADE
+}
+
+enum StatusComanda {
+  ABERTA
+  FECHADA
+  CANCELADA
+}
+
+enum FormaPagamento {
+  PIX
+  DINHEIRO
+  DEBITO
+  CREDITO
+}
+
+model Usuario {
+  id          Int          @id @default(autoincrement())
+  nome        String
+  login       String       @unique
+  senhaHash   String
+  permissao   Permissao    @default(OPERADOR)
+  ativo       Boolean      @default(true)
+  criadoEm    DateTime     @default(now())
+
+  comandas    Comanda[]
+  saidasCaixa SaidaCaixa[]
+}
+
+model Produto {
+  id            Int           @id @default(autoincrement())
+  codigoBalanca String?       @unique
+  nome          String
+  categoria     String
+  tipoVenda     TipoVenda
+  preco         Decimal       @db.Decimal(10, 2)
+  ativo         Boolean       @default(true)
+  criadoEm      DateTime      @default(now())
+
+  itens         ItemComanda[]
+}
+
+model Comanda {
+  id             Int             @id @default(autoincrement())
+  usuarioId      Int
+  numeroComanda  Int
+  clienteNome    String?
+  status         StatusComanda   @default(ABERTA)
+  formaPagamento FormaPagamento?
+  valorTotal     Decimal         @default(0.00) @db.Decimal(10, 2)
+  dataAbertura   DateTime        @default(now())
+  dataFechamento DateTime?
+
+  usuario        Usuario         @relation(fields: [usuarioId], references: [id])
+  itens          ItemComanda[]
+}
+
+model ItemComanda {
+  id            Int      @id @default(autoincrement())
+  comandaId     Int
+  produtoId     Int
+  quantidade    Decimal  @db.Decimal(10, 3)
+  precoUnitario Decimal  @db.Decimal(10, 2)
+  subtotal      Decimal  @db.Decimal(10, 2)
+  observacao    String?
+  criadoEm      DateTime @default(now())
+
+  comanda       Comanda  @relation(fields: [comandaId], references: [id], onDelete: Cascade)
+  produto       Produto  @relation(fields: [produtoId], references: [id])
+}
+
+model SaidaCaixa {
+  id          Int      @id @default(autoincrement())
+  usuarioId   Int
+  descricao   String
+  valor       Decimal  @db.Decimal(10, 2)
+  dataSaida   DateTime @default(now())
+
+  usuario     Usuario  @relation(fields: [usuarioId], references: [id])
+}
