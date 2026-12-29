@@ -29,8 +29,10 @@ export async function GET(req: Request) {
         status: "FECHADA",
         dataFechamento: { gte: inicio, lte: fim },
       },
+      include: { pagamentos: true },
       orderBy: { dataFechamento: "desc" },
     }),
+
     prisma.saidaCaixa.findMany({
       where: {
         dataSaida: { gte: inicio, lte: fim },
@@ -52,7 +54,15 @@ export async function GET(req: Request) {
   for (const c of comandasFechadas) {
     const val = Number(c.valorTotal);
     totais.TOTAL_VENDAS += val;
-    if (c.formaPagamento && c.formaPagamento in totais) {
+
+    if (c.pagamentos && c.pagamentos.length > 0) {
+      for (const p of c.pagamentos) {
+        if (p.formaPagamento in totais) {
+          totais[p.formaPagamento] += Number(p.valor);
+        }
+      }
+    } else if (c.formaPagamento && c.formaPagamento in totais) {
+      // Fallback para comandas antigas fechadas antes dessa atualização
       totais[c.formaPagamento] += val;
     }
   }

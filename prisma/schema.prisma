@@ -69,6 +69,7 @@ model Comanda {
 
   usuario        Usuario         @relation(fields: [usuarioId], references: [id])
   itens          ItemComanda[]
+  pagamentos PagamentoComanda[]
 }
 
 model ItemComanda {
@@ -93,4 +94,14 @@ model SaidaCaixa {
   dataSaida   DateTime @default(now())
 
   usuario     Usuario  @relation(fields: [usuarioId], references: [id])
+}
+
+model PagamentoComanda {
+  id             Int            @id @default(autoincrement())
+  comandaId      Int
+  formaPagamento FormaPagamento
+  valor          Decimal        @db.Decimal(10, 2)
+  criadoEm       DateTime       @default(now())
+
+  comanda        Comanda        @relation(fields: [comandaId], references: [id], onDelete: Cascade)
 }

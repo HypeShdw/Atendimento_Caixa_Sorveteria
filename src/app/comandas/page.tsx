@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2, CheckCircle2, Package, LogOut } from "lucide-react";
+import { Plus, Trash2, CheckCircle2, Package, LogOut, BarChart3 } from "lucide-react";
+
+type FormaPagamento = "PIX" | "DINHEIRO" | "DEBITO" | "CREDITO";
 
 type Produto = {
   id: number;
@@ -43,7 +45,10 @@ export default function ComandasPage() {
   const [produtoId, setProdutoId] = useState("");
   const [quantidade, setQuantidade] = useState("1");
   const [observacao, setObservacao] = useState("");
-  const [formaPagamento, setFormaPagamento] = useState("PIX");
+  const [formaPagamento, setFormaPagamento] = useState<FormaPagamento>("PIX");
+  const [dividirPagamento, setDividirPagamento] = useState(false);
+  const [formaPagamento2, setFormaPagamento2] = useState<FormaPagamento>("DINHEIRO");
+  const [valorPagamento1, setValorPagamento1] = useState("");
   const [erro, setErro] = useState("");
 
   async function carregarDados() {
@@ -156,14 +161,50 @@ export default function ComandasPage() {
 
   async function fecharComanda() {
     if (!comandaAtual) return;
-    if (!confirm(`Fechar comanda #${comandaAtual.numeroComanda} no ${formaPagamento}?`)) return;
+    setErro("");
 
-    await fetch(`/api/comandas/${comandaAtual.id}`, {
+    const total = comandaAtual.valorTotal;
+    const v1 = dividirPagamento
+      ? Number(valorPagamento1.replace(",", "."))
+      : total;
+
+    if (dividirPagamento && (!Number.isFinite(v1) || v1 <= 0 || v1 >= total)) {
+      setErro("No pagamento dividido, informe um valor maior que 0 e menor que o total.");
+      return;
+    }
+
+    const v2 = Number((total - v1).toFixed(2));
+    const mensagemConfirmacao = dividirPagamento
+      ? `Fechar comanda #${comandaAtual.numeroComanda} com R$ ${v1
+          .toFixed(2)
+          .replace(".", ",")} no ${formaPagamento} e R$ ${v2
+          .toFixed(2)
+          .replace(".", ",")} no ${formaPagamento2}?`
+      : `Fechar comanda #${comandaAtual.numeroComanda} no ${formaPagamento}?`;
+
+    if (!confirm(mensagemConfirmacao)) return;
+
+    const pagamentos = dividirPagamento
+      ? [
+          { formaPagamento, valor: Number(v1.toFixed(2)) },
+          { formaPagamento: formaPagamento2, valor: v2 },
+        ]
+      : [{ formaPagamento, valor: total }];
+
+    const res = await fetch(`/api/comandas/${comandaAtual.id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ acao: "FECHAR", formaPagamento }),
+      body: JSON.stringify({ acao: "FECHAR", pagamentos }),
     });
 
+    const json = await res.json();
+    if (!res.ok) {
+      setErro(json.error || "Erro ao fechar comanda");
+      return;
+    }
+
+    setDividirPagamento(false);
+    setValorPagamento1("");
     setSelecionadaId(null);
     carregarDados();
   }
@@ -180,6 +221,8 @@ export default function ComandasPage() {
     router.push("/login");
   }
 
+  const valor1Numerico = Number(valorPagamento1.replace(",", "."));
+
   return (
     <main className="min-h-screen bg-slate-100 p-4 md:p-6">
       <div className="max-w-6xl mx-auto space-y-5">
@@ -195,6 +238,21 @@ export default function ComandasPage() {
             >
               <Package size={16} /> Produtos
             </Link>
+            <div className="flex items-center gap-2">
+            <Link
+              href="/resumo"
+              className="flex items-center gap-1.5 text-sm text-slate-700 hover:bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200"
+            >
+              <BarChart3 size={16} /> Resumo
+            </Link>
+            
+            <button
+              onClick={sair}
+              className="flex items-center gap-1.5 text-sm text-slate-600 hover:text-red-600 px-3 py-1.5 rounded-lg border border-slate-200"
+            >
+              <LogOut size={16} /> Sair
+            </button>
+          </div>
             <button
               onClick={sair}
               className="flex items-center gap-1.5 text-sm text-slate-600 hover:text-red-600 px-3 py-1.5 rounded-lg border border-slate-200"
@@ -248,7 +306,10 @@ export default function ComandasPage() {
                 comandas.map((c) => (
                   <button
                     key={c.id}
-                    onClick={() => setSelecionadaId(c.id)}
+                    onClick={() => {
+                      setSelecionadaId(c.id);
+                      setErro("");
+                    }}
                     className={`w-full text-left p-3 rounded-lg border transition flex justify-between items-center ${
                       selecionadaId === c.id
                         ? "border-pink-500 bg-pink-50"
@@ -403,31 +464,78 @@ export default function ComandasPage() {
                 </div>
 
                 {/* Fechamento */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-4 border-t border-slate-200">
-                  <div>
-                    <span className="text-xs text-slate-500 block">Total da comanda</span>
-                    <span className="text-3xl font-bold text-slate-900">
-                      R$ {comandaAtual.valorTotal.toFixed(2).replace(".", ",")}
-                    </span>
+                <div className="pt-4 border-t border-slate-200 space-y-3">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div>
+                      <span className="text-xs text-slate-500 block">Total da comanda</span>
+                      <span className="text-3xl font-bold text-slate-900">
+                        R$ {comandaAtual.valorTotal.toFixed(2).replace(".", ",")}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col items-start md:items-end gap-2">
+                      <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={dividirPagamento}
+                          onChange={(e) => setDividirPagamento(e.target.checked)}
+                        />
+                        Dividir em 2 formas de pagamento
+                      </label>
+
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={formaPagamento}
+                          onChange={(e) => setFormaPagamento(e.target.value as FormaPagamento)}
+                          className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-900 bg-white"
+                        >
+                          <option value="PIX">PIX</option>
+                          <option value="DINHEIRO">Dinheiro</option>
+                          <option value="DEBITO">Débito</option>
+                          <option value="CREDITO">Crédito</option>
+                        </select>
+                        <button
+                          onClick={fecharComanda}
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-5 py-2.5 rounded-lg flex items-center gap-1.5"
+                        >
+                          <CheckCircle2 size={18} /> Fechar comanda
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={formaPagamento}
-                      onChange={(e) => setFormaPagamento(e.target.value)}
-                      className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-900 bg-white"
-                    >
-                      <option value="PIX">PIX</option>
-                      <option value="DINHEIRO">Dinheiro</option>
-                      <option value="DEBITO">Débito</option>
-                      <option value="CREDITO">Crédito</option>
-                    </select>
-                    <button
-                      onClick={fecharComanda}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-5 py-2.5 rounded-lg flex items-center gap-1.5"
-                    >
-                      <CheckCircle2 size={18} /> Fechar comanda
-                    </button>
-                  </div>
+
+                  {dividirPagamento && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+                      <input
+                        type="text"
+                        placeholder={`Valor no ${formaPagamento} (ex: 20,00)`}
+                        value={valorPagamento1}
+                        onChange={(e) => setValorPagamento1(e.target.value)}
+                        className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                      />
+                      <select
+                        value={formaPagamento2}
+                        onChange={(e) => setFormaPagamento2(e.target.value as FormaPagamento)}
+                        className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 bg-white"
+                      >
+                        <option value="PIX">PIX</option>
+                        <option value="DINHEIRO">Dinheiro</option>
+                        <option value="DEBITO">Débito</option>
+                        <option value="CREDITO">Crédito</option>
+                      </select>
+                      {valorPagamento1 && Number.isFinite(valor1Numerico) && (
+                        <p className="text-xs text-slate-500 md:col-span-2">
+                          Restante no {formaPagamento2}:{" "}
+                          <strong>
+                            R${" "}
+                            {Math.max(0, comandaAtual.valorTotal - valor1Numerico)
+                              .toFixed(2)
+                              .replace(".", ",")}
+                          </strong>
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               </>
             )}

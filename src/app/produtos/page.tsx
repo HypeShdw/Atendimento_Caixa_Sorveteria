@@ -1,9 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil, Trash2, Plus, LogOut } from "lucide-react";
-
+import {
+  Plus,
+  Trash2,
+  LogOut,
+  BarChart3,
+  Pencil,
+  ClipboardList,
+} from "lucide-react";
 type Produto = {
   id: number;
   codigoBalanca: string | null;
@@ -127,6 +134,13 @@ async function carregarProdutos() {
             <h1 className="text-xl font-bold text-slate-900">Produtos</h1>
             <p className="text-xs text-slate-500">Sorveteria Paletitas</p>
           </div>
+          <Link
+            href="/resumo"
+            className="flex items-center gap-1.5 text-sm text-slate-700 hover:bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200"
+          >
+            <BarChart3 size={16} /> Resumo
+          </Link>
+          
           <button
             onClick={sair}
             className="flex items-center gap-2 text-sm text-slate-600 hover:text-red-600 px-3 py-1.5 rounded-lg border border-slate-200"
