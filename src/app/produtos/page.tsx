@@ -10,6 +10,7 @@ import {
   BarChart3,
   Pencil,
 } from "lucide-react";
+import { AppShell } from "@/components/AppShell";
 type Produto = {
   id: number;
   codigoBalanca: string | null;
@@ -126,6 +127,7 @@ async function carregarProdutos() {
   }
 
   return (
+    <AppShell>
     <main className="min-h-screen bg-slate-100 p-4 md:p-8">
       <div className="max-w-5xl mx-auto space-y-6">
         <header className="flex items-center justify-between bg-white p-4 rounded-xl shadow-sm border border-slate-200">
@@ -296,5 +298,6 @@ async function carregarProdutos() {
         </section>
       </div>
     </main>
+    </AppShell>
   );
 }

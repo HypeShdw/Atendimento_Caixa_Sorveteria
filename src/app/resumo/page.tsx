@@ -1,5 +1,6 @@
 "use client";
 
+import { AppShell } from "@/components/AppShell";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -199,6 +200,7 @@ export default function ResumoPage() {
   const formas = ["PIX", "DINHEIRO", "DEBITO", "CREDITO"];
 
   return (
+    <AppShell>
     <main className="min-h-screen bg-slate-100 p-4 md:p-6">
       <div className="max-w-6xl mx-auto space-y-5">
         <header className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-xl shadow-sm border border-slate-200">
@@ -531,5 +533,6 @@ export default function ResumoPage() {
         </section>
       </div>
     </main>
+</AppShell>
   );
 }
