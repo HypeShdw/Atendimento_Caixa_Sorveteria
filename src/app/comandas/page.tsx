@@ -1,9 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2, CheckCircle2, Package, LogOut, BarChart3 } from "lucide-react";
+import {
+  Plus,
+  Trash2,
+  CheckCircle2,
+  Package,
+  LogOut,
+  BarChart3,
+  Scale,
+} from "lucide-react";
+import { lerPesoDaBalanca } from "@/lib/balanca";
 
 type FormaPagamento = "PIX" | "DINHEIRO" | "DEBITO" | "CREDITO";
 
@@ -33,8 +42,21 @@ type Comanda = {
   itens: ItemComanda[];
 };
 
+function parseQuantidade(valor: string, tipoVenda?: "PESO" | "UNIDADE") {
+  const limpo = valor.trim().replace(",", ".");
+  const num = Number(limpo);
+  if (!Number.isFinite(num) || num <= 0) return NaN;
+
+  if (tipoVenda === "PESO" && !limpo.includes(".") && num >= 50) {
+    return num / 1000;
+  }
+  return num;
+}
+
 export default function ComandasPage() {
   const router = useRouter();
+  const quantidadeInputRef = useRef<HTMLInputElement | null>(null);
+
   const [comandas, setComandas] = useState<Comanda[]>([]);
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [selecionadaId, setSelecionadaId] = useState<number | null>(null);
@@ -45,10 +67,14 @@ export default function ComandasPage() {
   const [produtoId, setProdutoId] = useState("");
   const [quantidade, setQuantidade] = useState("1");
   const [observacao, setObservacao] = useState("");
+
   const [formaPagamento, setFormaPagamento] = useState<FormaPagamento>("PIX");
   const [dividirPagamento, setDividirPagamento] = useState(false);
   const [formaPagamento2, setFormaPagamento2] = useState<FormaPagamento>("DINHEIRO");
   const [valorPagamento1, setValorPagamento1] = useState("");
+
+  const [portaBalanca, setPortaBalanca] = useState<SerialPort | null>(null);
+  const [lendoPeso, setLendoPeso] = useState(false);
   const [erro, setErro] = useState("");
 
   async function carregarDados() {
@@ -109,6 +135,18 @@ export default function ComandasPage() {
     };
   }, [router]);
 
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        quantidadeInputRef.current?.focus();
+        quantidadeInputRef.current?.select();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const comandaAtual = comandas.find((c) => c.id === selecionadaId) ?? null;
   const produtoSelecionado = produtos.find((p) => String(p.id) === produtoId);
 
@@ -134,12 +172,18 @@ export default function ComandasPage() {
     if (!comandaAtual) return;
     setErro("");
 
+    const qtdNormalizada = parseQuantidade(quantidade, produtoSelecionado?.tipoVenda);
+    if (!Number.isFinite(qtdNormalizada)) {
+      setErro("Informe uma quantidade ou peso válido maior que zero.");
+      return;
+    }
+
     const res = await fetch(`/api/comandas/${comandaAtual.id}/itens`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         produtoId: Number(produtoId),
-        quantidade: Number(quantidade.replace(",", ".")),
+        quantidade: qtdNormalizada,
         observacao,
       }),
     });
@@ -148,7 +192,11 @@ export default function ComandasPage() {
 
     setQuantidade(produtoSelecionado?.tipoVenda === "PESO" ? "" : "1");
     setObservacao("");
-    carregarDados();
+    await carregarDados();
+    setTimeout(() => {
+      quantidadeInputRef.current?.focus();
+      quantidadeInputRef.current?.select();
+    }, 0);
   }
 
   async function removerItem(itemId: number) {
@@ -157,6 +205,50 @@ export default function ComandasPage() {
       method: "DELETE",
     });
     carregarDados();
+  }
+
+  async function conectarBalanca() {
+    setErro("");
+    const serial = navigator.serial;
+    if (!serial) {
+      setErro("Seu navegador não suporta leitura de balança (use Chrome ou Edge).");
+      return;
+    }
+    try {
+      const port = await serial.requestPort();
+      await port.open({ baudRate: 9600 });
+      setPortaBalanca(port);
+    } catch {
+      setErro("Não foi possível conectar à balança. Verifique o cabo e a porta COM.");
+    }
+  }
+
+  async function capturarPeso() {
+    if (!portaBalanca) {
+      await conectarBalanca();
+      return;
+    }
+    setErro("");
+    setLendoPeso(true);
+    try {
+      const leitura = await lerPesoDaBalanca(portaBalanca);
+      if (leitura.pesoKg !== null && leitura.pesoKg >= 0) {
+        setQuantidade(leitura.pesoKg.toFixed(3));
+        quantidadeInputRef.current?.focus();
+      } else if (leitura.byteCount === 0) {
+        setErro(
+          "Nenhum byte recebido da balança (timeout). Confira cabo DB9, porta COM e modo RS-232."
+        );
+      } else {
+        setErro(
+          `Recebidos ${leitura.byteCount} bytes fora do padrão (${leitura.rawText || "sem texto"}). Confira baudRate.`
+        );
+      }
+    } catch {
+      setErro("Erro ao ler a balança. Tente reconectar.");
+    } finally {
+      setLendoPeso(false);
+    }
   }
 
   async function fecharComanda() {
@@ -222,6 +314,9 @@ export default function ComandasPage() {
   }
 
   const valor1Numerico = Number(valorPagamento1.replace(",", "."));
+  const qtdPrevia = produtoSelecionado
+    ? parseQuantidade(quantidade, produtoSelecionado.tipoVenda)
+    : NaN;
 
   return (
     <main className="min-h-screen bg-slate-100 p-4 md:p-6">
@@ -233,26 +328,17 @@ export default function ComandasPage() {
           </div>
           <div className="flex items-center gap-2">
             <Link
-              href="/produtos"
-              className="flex items-center gap-1.5 text-sm text-slate-700 hover:bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200"
-            >
-              <Package size={16} /> Produtos
-            </Link>
-            <div className="flex items-center gap-2">
-            <Link
               href="/resumo"
               className="flex items-center gap-1.5 text-sm text-slate-700 hover:bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200"
             >
               <BarChart3 size={16} /> Resumo
             </Link>
-            
-            <button
-              onClick={sair}
-              className="flex items-center gap-1.5 text-sm text-slate-600 hover:text-red-600 px-3 py-1.5 rounded-lg border border-slate-200"
+            <Link
+              href="/produtos"
+              className="flex items-center gap-1.5 text-sm text-slate-700 hover:bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200"
             >
-              <LogOut size={16} /> Sair
-            </button>
-          </div>
+              <Package size={16} /> Produtos
+            </Link>
             <button
               onClick={sair}
               className="flex items-center gap-1.5 text-sm text-slate-600 hover:text-red-600 px-3 py-1.5 rounded-lg border border-slate-200"
@@ -359,50 +445,102 @@ export default function ComandasPage() {
                 </div>
 
                 {/* Lançar item */}
-                <form onSubmit={adicionarItem} className="grid grid-cols-1 md:grid-cols-6 gap-2">
-                  <select
-                    value={produtoId}
-                    onChange={(e) => {
-                      const novoId = e.target.value;
-                      setProdutoId(novoId);
-                      const prod = produtos.find((p) => String(p.id) === novoId);
-                      setQuantidade(prod?.tipoVenda === "PESO" ? "" : "1");
-                    }}
-                    className="md:col-span-3 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 bg-white"
-                  >
-                    {produtos.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.nome} — R$ {p.preco.toFixed(2).replace(".", ",")} (
-                        {p.tipoVenda === "PESO" ? "kg" : "un"})
-                      </option>
-                    ))}
-                  </select>
+                <form onSubmit={adicionarItem} className="space-y-2">
+                  <div className="grid grid-cols-1 md:grid-cols-6 gap-2">
+                    <select
+                      value={produtoId}
+                      onChange={(e) => {
+                        const novoId = e.target.value;
+                        setProdutoId(novoId);
+                        const prod = produtos.find((p) => String(p.id) === novoId);
+                        setQuantidade(prod?.tipoVenda === "PESO" ? "" : "1");
+                        setTimeout(() => quantidadeInputRef.current?.focus(), 0);
+                      }}
+                      className="md:col-span-3 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 bg-white"
+                    >
+                      {produtos.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.nome} — R$ {p.preco.toFixed(2).replace(".", ",")} (
+                          {p.tipoVenda === "PESO" ? "kg" : "un"})
+                        </option>
+                      ))}
+                    </select>
 
-                  <input
-                    type="text"
-                    required
-                    placeholder={
-                      produtoSelecionado?.tipoVenda === "PESO" ? "Peso kg (ex: 0.385)" : "Qtd"
-                    }
-                    value={quantidade}
-                    onChange={(e) => setQuantidade(e.target.value)}
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
-                  />
+                    <input
+                      ref={quantidadeInputRef}
+                      type="text"
+                      inputMode="decimal"
+                      required
+                      placeholder={
+                        produtoSelecionado?.tipoVenda === "PESO"
+                          ? "Peso kg (ex: 0.385 ou 385)"
+                          : "Qtd"
+                      }
+                      value={quantidade}
+                      onChange={(e) => setQuantidade(e.target.value)}
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                    />
 
-                  <input
-                    type="text"
-                    placeholder="Obs."
-                    value={observacao}
-                    onChange={(e) => setObservacao(e.target.value)}
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
-                  />
+                    <input
+                      type="text"
+                      placeholder="Obs."
+                      value={observacao}
+                      onChange={(e) => setObservacao(e.target.value)}
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                    />
 
-                  <button
-                    type="submit"
-                    className="bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-lg px-3 py-2"
-                  >
-                    Lançar
-                  </button>
+                    <button
+                      type="submit"
+                      className="bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-lg px-3 py-2"
+                    >
+                      Lançar
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {produtoSelecionado && quantidade.trim() !== "" ? (
+                      <p className="text-xs text-slate-500">
+                        Prévia:{" "}
+                        <strong className="text-slate-800">
+                          {Number.isFinite(qtdPrevia)
+                            ? produtoSelecionado.tipoVenda === "PESO"
+                              ? `${qtdPrevia.toFixed(3)} kg`
+                              : `${qtdPrevia} un`
+                            : "inválido"}
+                        </strong>{" "}
+                        ={" "}
+                        <strong className="text-emerald-700">
+                          R${" "}
+                          {(
+                            (Number.isFinite(qtdPrevia) ? qtdPrevia : 0) *
+                            produtoSelecionado.preco
+                          )
+                            .toFixed(2)
+                            .replace(".", ",")}
+                        </strong>
+                        <span className="ml-2 text-slate-400">(Alt+K foca peso)</span>
+                      </p>
+                    ) : (
+                      <span className="text-xs text-slate-400">Alt+K foca peso/qtd</span>
+                    )}
+
+                    {produtoSelecionado?.tipoVenda === "PESO" && (
+                      <button
+                        type="button"
+                        onClick={capturarPeso}
+                        disabled={lendoPeso}
+                        className="bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-sm font-semibold rounded-lg px-3 py-1.5 flex items-center gap-1.5"
+                        title={portaBalanca ? "Ler peso da balança" : "Conectar balança"}
+                      >
+                        <Scale size={16} />
+                        {lendoPeso
+                          ? "Lendo..."
+                          : portaBalanca
+                          ? "Ler peso da balança"
+                          : "Conectar balança"}
+                      </button>
+                    )}
+                  </div>
                 </form>
 
                 {erro && <p className="text-sm text-red-600">{erro}</p>}

@@ -9,7 +9,6 @@ import {
   LogOut,
   BarChart3,
   Pencil,
-  ClipboardList,
 } from "lucide-react";
 type Produto = {
   id: number;
